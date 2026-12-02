@@ -256,6 +256,11 @@ export class NexivoTurnosAdminService {
     return this.http.post<any>(`${this.base}/admin/charges/${chargeId}/revert`, { reason, rollbackPeriod }, { withCredentials: true });
   }
 
+  /** "No cobrar este período": bonifica el cargo que renueva la suscripción y extiende el período por $0. */
+  waiveCharge(chargeId: string, reason: string): Observable<AdminStatement> {
+    return this.http.post<AdminStatement>(`${this.base}/admin/charges/${chargeId}/waive`, { reason }, { withCredentials: true });
+  }
+
   /** Vuelve atrás el período de la suscripción al inicio del período de este cargo (ya revertido). */
   rollbackPeriod(chargeId: string): Observable<any> {
     return this.http.post<any>(`${this.base}/admin/charges/${chargeId}/rollback-period`, {}, { withCredentials: true });

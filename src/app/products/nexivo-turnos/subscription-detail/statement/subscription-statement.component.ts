@@ -11,13 +11,14 @@ import { InputNumberModule } from 'primeng/inputnumber';
 import { DropdownModule } from 'primeng/dropdown';
 import { CheckboxModule } from 'primeng/checkbox';
 import { TooltipModule } from 'primeng/tooltip';
-import { MessageService, ConfirmationService } from 'primeng/api';
+import { Menu, MenuModule } from 'primeng/menu';
+import { MessageService, ConfirmationService, MenuItem } from 'primeng/api';
 import { Observable } from 'rxjs';
 import {
   AdminCharge, AdminStatement, ChargePaymentMethod, NexivoTurnosAdminService,
 } from '../../services/nexivo-turnos-admin.service';
 
-type ReasonAction = 'void' | 'revert' | 'reject';
+type ReasonAction = 'void' | 'waive' | 'revert' | 'reject';
 
 /**
  * Estado de cuenta de una suscripción de Turnos (pestaña del detalle):
@@ -30,9 +31,10 @@ type ReasonAction = 'void' | 'revert' | 'reject';
   standalone: true,
   imports: [
     CommonModule, FormsModule, ButtonModule, TableModule, TagModule, DialogModule,
-    InputTextModule, InputTextareaModule, InputNumberModule, DropdownModule, CheckboxModule, TooltipModule,
+    InputTextModule, InputTextareaModule, InputNumberModule, DropdownModule, CheckboxModule, TooltipModule, MenuModule,
   ],
   templateUrl: './subscription-statement.component.html',
+  styleUrls: ['./subscription-statement.component.scss'],
 })
 export class SubscriptionStatementComponent implements OnChanges {
   @Input({ required: true }) subscriptionId!: string;
@@ -111,7 +113,73 @@ export class SubscriptionStatementComponent implements OnChanges {
 
   statusLabel(c: AdminCharge): string {
     if (this.isOpen(c) && c.transferReportedAt) return 'Transferencia informada';
+    if (c.status === 'paid' && c.amount === 0) return 'Bonificado';
     return { pending: 'Por vencer', overdue: 'Vencido', paid: 'Pagado', voided: 'Anulado' }[c.status] ?? c.status;
+  }
+
+  statusTone(c: AdminCharge): 'success' | 'info' | 'warn' | 'danger' | 'neutral' {
+    if (this.isOpen(c) && c.transferReportedAt) return 'info';
+    return ({ pending: 'warn', overdue: 'danger', paid: 'success', voided: 'neutral' } as const)[c.status] ?? 'neutral';
+  }
+
+  /** "en 12 días" / "vence hoy" / "hace 3 días", sólo para cargos abiertos. */
+  dueHint(c: AdminCharge): string {
+    if (!this.isOpen(c)) return '';
+    const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const days = Math.round((startOfDay(new Date(c.dueDate)) - startOfDay(new Date())) / 86_400_000);
+    if (days === 0) return 'vence hoy';
+    if (days > 0) return days === 1 ? 'mañana' : `en ${days} días`;
+    return days === -1 ? 'venció ayer' : `hace ${-days} días`;
+  }
+
+  /** Pagarlo (o bonificarlo) renueva la suscripción: es el período vigente o un alta. */
+  renewsSubscription(c: AdminCharge): boolean {
+    return this.isOpen(c) && c.isCurrentPeriod;
+  }
+
+  // ── Menú de acciones por cargo ────────────────────────────────────────────
+
+  menuItems: MenuItem[] = [];
+
+  openMenu(event: Event, c: AdminCharge, menu: Menu): void {
+    const items: MenuItem[] = [];
+    if (this.isOpen(c)) {
+      items.push({ label: 'Editar importe, vencimiento…', icon: 'pi pi-pencil', command: () => this.openEditCharge(c) });
+      if (c.transferReportedAt) {
+        items.push({ label: 'Rechazar transferencia', icon: 'pi pi-times-circle', command: () => this.openReason(c, 'reject') });
+      }
+      if (this.canRollback(c)) {
+        items.push({ label: 'Volver el período atrás', icon: 'pi pi-history', command: () => this.rollbackPeriod(c) });
+      }
+      items.push({ separator: true });
+      items.push(this.renewsSubscription(c)
+        ? { label: 'No cobrar este período', icon: 'pi pi-gift', command: () => this.openReason(c, 'waive') }
+        : { label: 'Anular cargo', icon: 'pi pi-ban', styleClass: 'st-menu__danger', command: () => this.openReason(c, 'void') });
+    } else if (c.status === 'paid') {
+      items.push({ label: 'Corregir pago', icon: 'pi pi-pencil', command: () => this.openEditCharge(c) });
+      items.push({ separator: true });
+      items.push({ label: 'Revertir pago', icon: 'pi pi-undo', styleClass: 'st-menu__danger', command: () => this.openReason(c, 'revert') });
+    }
+    this.menuItems = items;
+    menu.toggle(event);
+  }
+
+  get reasonConfirmLabel(): string {
+    return { void: 'Anular', waive: 'No cobrar', revert: 'Revertir', reject: 'Rechazar' }[this.reasonAction];
+  }
+
+  private get waiveHint(): string {
+    const c = this.reasonCharge;
+    const until = c?.periodEnd ? ` hasta el ${new Date(c.periodEnd).toLocaleDateString('es-AR')}` : '';
+    return c?.kind === 'activation'
+      ? 'Aplica el plan sin cobrarlo y arranca un período nuevo. El cargo queda saldado en $0.'
+      : `Bonifica el período: la suscripción se extiende${until} sin cobro, este cargo queda saldado en $0 y se genera el del período siguiente.`;
+  }
+
+  /** En edición del cargo vigente: ¿se está moviendo el vencimiento (= fin de período)? */
+  get dueDateChanged(): boolean {
+    const c = this.editingCharge;
+    return !!c && !!this.chargeDueDate && this.chargeDueDate !== this.toYmd(c.dueDate);
   }
 
   statusSeverity(c: AdminCharge): 'success' | 'info' | 'warning' | 'danger' | 'secondary' {
@@ -196,12 +264,13 @@ export class SubscriptionStatementComponent implements OnChanges {
   }
 
   get reasonTitle(): string {
-    return { void: 'Anular cargo', revert: 'Revertir pago', reject: 'Rechazar transferencia' }[this.reasonAction];
+    return { void: 'Anular cargo', waive: 'No cobrar este período', revert: 'Revertir pago', reject: 'Rechazar transferencia' }[this.reasonAction];
   }
 
   get reasonHint(): string {
     switch (this.reasonAction) {
       case 'void': return 'El cargo deja de ser deuda pero queda en el historial. Se puede restaurar.';
+      case 'waive': return this.waiveHint;
       case 'revert': return 'El cargo vuelve a pendiente/vencido.';
       case 'reject': return 'Se borra el aviso de transferencia y se le envía al negocio un email con el motivo.';
     }
@@ -212,8 +281,10 @@ export class SubscriptionStatementComponent implements OnChanges {
     const reason = this.reasonText.trim();
     if (!c || !reason) return;
     this.saving = true;
-    const req = this.reasonAction === 'void'
+    const req: Observable<unknown> = this.reasonAction === 'void'
       ? this.svc.voidCharge(c.id, reason)
+      : this.reasonAction === 'waive'
+        ? this.svc.waiveCharge(c.id, reason)
       : this.reasonAction === 'revert'
         ? this.svc.revertCharge(c.id, reason, this.reasonRollback)
         : this.svc.rejectTransfer(c.id, reason);
@@ -296,7 +367,7 @@ export class SubscriptionStatementComponent implements OnChanges {
     if (this.chargeAmount === null || this.chargeAmount < 0) return false;
     const c = this.editingCharge;
     if (!c) return !!this.chargeConcept.trim() && this.chargeAmount > 0 && !!this.chargeDueDate;
-    if (!this.isManaged(c) && (!this.chargeConcept.trim() || !this.chargeDueDate)) return false;
+    if (!this.chargeDueDate || (!this.isManaged(c) && !this.chargeConcept.trim())) return false;
     if (c.status === 'paid' && !this.isMpLocked(c) && (!this.chargePaidAt || this.chargePaidAt > this.today)) return false;
     return true;
   }
@@ -319,10 +390,11 @@ export class SubscriptionStatementComponent implements OnChanges {
     const paid = c.status === 'paid';
     const locked = this.isMpLocked(c);
     if (!locked && this.chargeAmount !== c.amount) body.amount = this.chargeAmount!;
-    if (!this.isManaged(c)) {
-      if (this.chargeConcept.trim() !== c.concept) body.concept = this.chargeConcept.trim();
-      if (this.chargeDueDate !== this.toYmd(c.dueDate)) body.dueDate = this.chargeDueDate;
-    }
+    const managed = this.isManaged(c);
+    if (!managed && this.chargeConcept.trim() !== c.concept) body.concept = this.chargeConcept.trim();
+    // En el cargo vigente esto mueve el fin de período de la suscripción.
+    const movesPeriod = managed && this.dueDateChanged;
+    if (this.dueDateChanged) body.dueDate = this.chargeDueDate;
     if (paid && !locked) {
       if (this.chargePaidAt !== this.toYmd(c.paidAt)) body.paidAt = this.chargePaidAt;
       if (this.chargeMethod !== c.paymentMethod) body.paymentMethod = this.chargeMethod;
@@ -333,7 +405,7 @@ export class SubscriptionStatementComponent implements OnChanges {
       this.chargeDialog = false;
       return;
     }
-    this.submitCharge(this.svc.updateCharge(c.id, body), paid ? 'Pago corregido' : 'Cargo actualizado', paid);
+    this.submitCharge(this.svc.updateCharge(c.id, body), paid ? 'Pago corregido' : movesPeriod ? 'Vencimiento y fin de período actualizados' : 'Cargo actualizado', paid || movesPeriod);
   }
 
   private submitCharge(req: Observable<unknown>, okDetail: string, notifyParent = false): void {

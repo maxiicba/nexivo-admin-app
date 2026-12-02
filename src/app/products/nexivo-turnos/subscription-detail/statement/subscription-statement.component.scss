@@ -1,0 +1,343 @@
+// Estado de cuenta de una suscripción. Usa los tokens del sistema
+// (_nx-ct.scss / _nx-design-system.scss); nada de colores sueltos.
+:host {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+
+// ── Resumen ──────────────────────────────────────────────────────────────────
+.st-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 1rem;
+
+  @media (max-width: 900px) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.st-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.95rem 1.1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+
+  &__label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ink-500);
+  }
+
+  &__value {
+    font-size: 1.45rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    color: var(--c-ink);
+  }
+
+  &__hint {
+    font-size: 0.76rem;
+    color: var(--ink-400);
+  }
+
+  &--danger .st-kpi__value { color: var(--c-danger); }
+  &--success .st-kpi__value { color: var(--c-success); }
+}
+
+// ── Tarjeta de cargos ────────────────────────────────────────────────────────
+.st-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+
+  &__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.5rem;
+    padding: 1rem 1.2rem;
+  }
+
+  &__title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--c-ink);
+  }
+
+  &__sub {
+    margin: 0.15rem 0 0;
+    font-size: 0.8rem;
+    color: var(--ink-500);
+  }
+
+  &__tools {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+  }
+}
+
+.st-loading {
+  padding: 3rem;
+  text-align: center;
+  font-size: 1.4rem;
+  color: var(--ink-400);
+}
+
+.st-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.84rem;
+  color: var(--ink-500);
+  cursor: pointer;
+
+  &--block {
+    align-items: flex-start;
+    color: var(--c-ink);
+    line-height: 1.4;
+  }
+}
+
+// ── Botones ──────────────────────────────────────────────────────────────────
+:host ::ng-deep .st-btn.p-button {
+  height: 36px;
+  padding: 0 0.85rem;
+  gap: 0.4rem;
+  background: var(--c-surface);
+  color: var(--c-ink);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-ctl);
+  font-size: 0.82rem;
+  font-weight: 600;
+  box-shadow: none;
+  transition: background 140ms ease, border-color 140ms ease;
+
+  .p-button-icon { font-size: 0.78rem; color: var(--c-ink-3); margin: 0; }
+  .p-button-label { flex: none; }
+
+  &:hover:not(:disabled) { background: var(--c-surface-2); border-color: var(--c-border-strong); }
+  &:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+
+  &.st-btn--sm { height: 32px; padding: 0 0.7rem; font-size: 0.8rem; }
+  &.st-btn--icon { width: 32px; padding: 0; justify-content: center; }
+
+  &.st-btn--primary {
+    background: var(--c-accent);
+    border-color: var(--c-accent);
+    color: var(--c-accent-on);
+    .p-button-icon { color: var(--c-accent-on); }
+    &:hover:not(:disabled) { background: var(--c-accent-ink); border-color: var(--c-accent-ink); }
+  }
+
+  &.st-btn--success {
+    background: var(--c-success-soft);
+    border-color: transparent;
+    color: var(--c-success);
+    .p-button-icon { color: var(--c-success); }
+    &:hover:not(:disabled) { background: var(--c-success-soft); border-color: var(--c-success); }
+  }
+}
+
+// ── Tabla ────────────────────────────────────────────────────────────────────
+:host ::ng-deep .st-table {
+  .p-datatable-thead > tr > th {
+    padding: 0.6rem 1.2rem;
+    background: var(--c-surface-2);
+    border: 0;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-500);
+  }
+
+  .p-datatable-tbody > tr {
+    background: transparent;
+
+    > td {
+      padding: 0.85rem 1.2rem;
+      border: 0;
+      border-bottom: 1px solid var(--border-soft);
+      vertical-align: top;
+      font-size: 0.88rem;
+      color: var(--c-ink);
+    }
+
+    &:last-child > td { border-bottom: 0; }
+    &:hover { background: var(--c-surface-2); }
+  }
+
+  .p-paginator {
+    border: 0;
+    border-top: 1px solid var(--border);
+    background: transparent;
+  }
+
+  .st-num { text-align: right; }
+  .st-row--voided > td { opacity: 0.55; }
+}
+
+.st-concept { font-weight: 600; }
+.st-date { font-weight: 500; white-space: nowrap; }
+.st-amount { font-weight: 700; white-space: nowrap; }
+.st-muted { color: var(--ink-400); }
+
+.st-meta {
+  margin-top: 0.2rem;
+  font-size: 0.76rem;
+  line-height: 1.35;
+  color: var(--ink-500);
+
+  .pi { font-size: 0.68rem; margin-right: 0.15rem; }
+
+  &--danger  { color: var(--c-danger); }
+  &--success { color: var(--c-success); }
+  &--warn    { color: var(--c-warn); }
+}
+
+.st-kind {
+  display: inline-block;
+  margin-right: 0.35rem;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--c-surface-2);
+  color: var(--c-ink-2);
+  font-size: 0.7rem;
+  font-weight: 600;
+
+  &--current { background: var(--c-sky-soft); color: var(--c-sky); }
+}
+
+.st-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+
+  &__dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+  &--warn    { background: var(--c-warn-soft); color: var(--c-warn); }
+  &--danger  { background: var(--c-danger-soft); color: var(--c-danger); }
+  &--success { background: var(--c-success-soft); color: var(--c-success); }
+  &--info    { background: var(--c-sky-soft); color: var(--c-sky); }
+  &--neutral { background: var(--c-surface-2); color: var(--c-ink-2); }
+}
+
+.st-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+
+.st-empty {
+  padding: 2.5rem 1rem !important;
+  text-align: center;
+  color: var(--ink-400);
+}
+
+// ── Menú de acciones (se monta en <body>) ────────────────────────────────────
+::ng-deep .st-menu.p-menu {
+  width: auto;
+  min-width: 15rem;
+  padding: 0.3rem;
+  border: 1px solid var(--c-border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-md);
+
+  .p-menuitem-link {
+    padding: 0.55rem 0.7rem;
+    border-radius: 8px;
+    font-size: 0.85rem;
+  }
+
+  .p-menuitem-icon { font-size: 0.82rem; margin-right: 0.6rem; }
+  .p-menuitem-separator { margin: 0.3rem 0; }
+
+  .st-menu__danger .p-menuitem-link {
+    .p-menuitem-text, .p-menuitem-icon { color: var(--c-danger); }
+  }
+}
+
+// ── Diálogos (el contenido se monta fuera del host) ──────────────────────────
+::ng-deep .nx-dialog {
+  .st-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    padding: 0.35rem 0;
+  }
+
+  .st-target {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid var(--c-border);
+    border-radius: 12px;
+    background: var(--c-surface-2);
+
+    &__name { font-weight: 600; color: var(--c-ink); }
+    &__amount { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--c-ink); white-space: nowrap; }
+  }
+
+  .st-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.55rem;
+    font-size: 0.82rem;
+    line-height: 1.4;
+    color: var(--c-ink-2);
+
+    .pi { margin-top: 0.15rem; font-size: 0.82rem; color: var(--c-ink-3); }
+
+    &--warn {
+      padding: 0.65rem 0.8rem;
+      border-radius: 10px;
+      background: var(--c-warn-soft);
+      color: var(--c-warn);
+      .pi { color: var(--c-warn); }
+    }
+  }
+
+  .st-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+
+    > label { font-size: 0.82rem; font-weight: 600; color: var(--c-ink); }
+    > small { font-size: 0.76rem; color: var(--c-ink-3); }
+  }
+
+  .st-optional { font-weight: 400; color: var(--c-ink-3); }
+
+  .st-check--block {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.55rem;
+    font-size: 0.84rem;
+    line-height: 1.4;
+    cursor: pointer;
+  }
+}
