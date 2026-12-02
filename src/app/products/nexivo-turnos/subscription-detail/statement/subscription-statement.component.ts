@@ -61,6 +61,8 @@ export class SubscriptionStatementComponent implements OnChanges {
   reasonAction: ReasonAction = 'void';
   reasonCharge: AdminCharge | null = null;
   reasonText = '';
+  /** Al revertir: volver atrás también el período de la suscripción. */
+  reasonRollback = false;
 
   // Cargo manual (alta / edición)
   chargeDialog = false;
@@ -120,7 +122,8 @@ export class SubscriptionStatementComponent implements OnChanges {
   kindLabel(c: AdminCharge): string {
     if (c.kind === 'activation') return 'Alta / cambio de plan';
     if (c.kind === 'manual') return 'Cargo manual';
-    return c.isCurrentPeriod ? 'Período (vigente)' : 'Período';
+    if (c.isCurrentPeriod) return 'Período (vigente)';
+    return this.canRollback(c) ? 'Período en curso (pago revertido)' : 'Período';
   }
 
   methodLabel(m: string | null): string {
@@ -163,7 +166,33 @@ export class SubscriptionStatementComponent implements OnChanges {
     this.reasonCharge = c;
     this.reasonAction = action;
     this.reasonText = '';
+    this.reasonRollback = action === 'revert' && !!c.coversCurrentPeriod;
     this.reasonDialog = true;
+  }
+
+  /** Cargo ya revertido cuyo pago había extendido la suscripción: se puede deshacer esa extensión. */
+  canRollback(c: AdminCharge): boolean {
+    return this.isOpen(c) && !!c.coversCurrentPeriod;
+  }
+
+  rollbackPeriod(c: AdminCharge): void {
+    this.confirmationService.confirm({
+      header: 'Volver el período atrás',
+      message: `La suscripción vuelve a vencer el ${new Date(c.periodStart!).toLocaleDateString('es-AR')}, este cargo pasa a ser el del período vigente y el del período siguiente se anula. ¿Continuar?`,
+      icon: 'pi pi-history',
+      acceptLabel: 'Volver atrás',
+      rejectLabel: 'Cancelar',
+      accept: () => {
+        this.svc.rollbackPeriod(c.id).subscribe({
+          next: () => {
+            this.messageService.add({ severity: 'success', summary: 'OK', detail: 'Período de la suscripción restaurado' });
+            this.load();
+            this.changed.emit();
+          },
+          error: (err) => this.toastError(err, 'No se pudo volver el período atrás'),
+        });
+      },
+    });
   }
 
   get reasonTitle(): string {
@@ -173,7 +202,7 @@ export class SubscriptionStatementComponent implements OnChanges {
   get reasonHint(): string {
     switch (this.reasonAction) {
       case 'void': return 'El cargo deja de ser deuda pero queda en el historial. Se puede restaurar.';
-      case 'revert': return 'El cargo vuelve a pendiente/vencido. No mueve el período de la suscripción hacia atrás.';
+      case 'revert': return 'El cargo vuelve a pendiente/vencido.';
       case 'reject': return 'Se borra el aviso de transferencia y se le envía al negocio un email con el motivo.';
     }
   }
@@ -186,7 +215,7 @@ export class SubscriptionStatementComponent implements OnChanges {
     const req = this.reasonAction === 'void'
       ? this.svc.voidCharge(c.id, reason)
       : this.reasonAction === 'revert'
-        ? this.svc.revertCharge(c.id, reason)
+        ? this.svc.revertCharge(c.id, reason, this.reasonRollback)
         : this.svc.rejectTransfer(c.id, reason);
     req.subscribe({
       next: () => {

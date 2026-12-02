@@ -52,6 +52,8 @@ export interface AdminCharge {
   voidedAt: string | null;
   voidReason: string | null;
   isCurrentPeriod: boolean;
+  /** Es el período que la suscripción está corriendo (último pago de período, aunque esté revertido). */
+  coversCurrentPeriod?: boolean;
   adminNotes: string | null;
   createdAt: string;
 }
@@ -249,8 +251,14 @@ export class NexivoTurnosAdminService {
     return this.http.post<any>(`${this.base}/admin/charges/${chargeId}/restore`, {}, { withCredentials: true });
   }
 
-  revertCharge(chargeId: string, reason: string): Observable<any> {
-    return this.http.post<any>(`${this.base}/admin/charges/${chargeId}/revert`, { reason }, { withCredentials: true });
+  /** `rollbackPeriod`: además vuelve atrás el período que ese pago había extendido. */
+  revertCharge(chargeId: string, reason: string, rollbackPeriod = false): Observable<any> {
+    return this.http.post<any>(`${this.base}/admin/charges/${chargeId}/revert`, { reason, rollbackPeriod }, { withCredentials: true });
+  }
+
+  /** Vuelve atrás el período de la suscripción al inicio del período de este cargo (ya revertido). */
+  rollbackPeriod(chargeId: string): Observable<any> {
+    return this.http.post<any>(`${this.base}/admin/charges/${chargeId}/rollback-period`, {}, { withCredentials: true });
   }
 
   rejectTransfer(chargeId: string, reason: string): Observable<AdminStatement> {
