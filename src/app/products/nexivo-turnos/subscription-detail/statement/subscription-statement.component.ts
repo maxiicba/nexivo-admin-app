@@ -182,6 +182,14 @@ export class SubscriptionStatementComponent implements OnChanges {
     return !!c && !!this.chargeDueDate && this.chargeDueDate !== this.toYmd(c.dueDate);
   }
 
+  /** Inicio que toma el período en curso al mover el vencimiento: un ciclo antes (igual que la API). */
+  get movedPeriodStart(): Date | null {
+    if (!this.chargeDueDate) return null;
+    const d = new Date(`${this.chargeDueDate}T12:00:00`);
+    d.setDate(d.getDate() - (this.editingCharge?.billingCycle === 'annual' ? 365 : 30));
+    return d;
+  }
+
   statusSeverity(c: AdminCharge): 'success' | 'info' | 'warning' | 'danger' | 'secondary' {
     if (this.isOpen(c) && c.transferReportedAt) return 'info';
     return ({ pending: 'warning', overdue: 'danger', paid: 'success', voided: 'secondary' } as const)[c.status] ?? 'secondary';

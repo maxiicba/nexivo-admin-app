@@ -244,8 +244,9 @@
     <div class="st-note st-note--warn" *ngIf="isManaged(editingCharge) && dueDateChanged">
       <i class="pi pi-calendar"></i>
       <span>
-        Mueve el fin de período de la suscripción al {{ chargeDueDate | date:'dd/MM/yy' }}: el negocio tiene servicio
-        hasta ese día y ahí vence este cargo.
+        Corre el período de la suscripción: el período en curso pasa a ser
+        {{ movedPeriodStart | date:'dd/MM/yy' }} → {{ chargeDueDate | date:'dd/MM/yy' }}. El negocio tiene servicio
+        hasta ese día y ahí vence este cargo, que cobra el período siguiente.
       </span>
     </div>
     <ng-container *ngIf="editingCharge?.status === 'paid' && !isMpLocked(editingCharge)">
