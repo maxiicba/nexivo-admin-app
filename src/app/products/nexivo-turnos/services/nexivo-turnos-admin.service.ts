@@ -44,6 +44,8 @@ export interface AdminCharge {
   status: 'pending' | 'overdue' | 'paid' | 'voided';
   paidAt: string | null;
   paymentMethod: ChargePaymentMethod | null;
+  /** Comprobante (`payments[].id`) que saldó el cargo. */
+  paymentId?: string | null;
   transferReportedAt: string | null;
   transferReference: string | null;
   transferNotes: string | null;
@@ -227,11 +229,15 @@ export class NexivoTurnosAdminService {
     return this.http.post<any>(`${this.base}/admin/${id}/charges`, body, { withCredentials: true });
   }
 
-  updateCharge(chargeId: string, body: { concept?: string; amount?: number; dueDate?: string; adminNotes?: string }): Observable<any> {
+  /** Corrige un cargo abierto o pagado. `paidAt` / `paymentMethod` sólo aplican a pagados. */
+  updateCharge(chargeId: string, body: {
+    concept?: string; amount?: number; dueDate?: string; adminNotes?: string;
+    paidAt?: string; paymentMethod?: ChargePaymentMethod;
+  }): Observable<any> {
     return this.http.patch<any>(`${this.base}/admin/charges/${chargeId}`, body, { withCredentials: true });
   }
 
-  markChargePaid(chargeId: string, body: { method: ChargePaymentMethod; notes?: string }): Observable<AdminStatement> {
+  markChargePaid(chargeId: string, body: { method: ChargePaymentMethod; notes?: string; paidAt?: string }): Observable<AdminStatement> {
     return this.http.post<AdminStatement>(`${this.base}/admin/charges/${chargeId}/mark-paid`, body, { withCredentials: true });
   }
 

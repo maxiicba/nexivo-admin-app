@@ -12,6 +12,7 @@ import { DropdownModule } from 'primeng/dropdown';
 import { CheckboxModule } from 'primeng/checkbox';
 import { TooltipModule } from 'primeng/tooltip';
 import { MessageService, ConfirmationService } from 'primeng/api';
+import { Observable } from 'rxjs';
 import {
   AdminCharge, AdminStatement, ChargePaymentMethod, NexivoTurnosAdminService,
 } from '../../services/nexivo-turnos-admin.service';
@@ -48,6 +49,7 @@ export class SubscriptionStatementComponent implements OnChanges {
   markPaidCharge: AdminCharge | null = null;
   markPaidMethod: ChargePaymentMethod = 'bank_transfer';
   markPaidNotes = '';
+  markPaidDate = '';
   methodOptions = [
     { label: 'Transferencia', value: 'bank_transfer' },
     { label: 'Mercado Pago (cobrado por fuera)', value: 'mercado_pago' },
@@ -67,6 +69,9 @@ export class SubscriptionStatementComponent implements OnChanges {
   chargeAmount: number | null = null;
   chargeDueDate = '';
   chargeNotes = '';
+  // Corrección de un cargo ya pagado
+  chargePaidAt = '';
+  chargeMethod: ChargePaymentMethod = 'manual';
 
   constructor(
     private svc: NexivoTurnosAdminService,
@@ -128,15 +133,18 @@ export class SubscriptionStatementComponent implements OnChanges {
     this.markPaidCharge = c;
     this.markPaidMethod = c.transferReportedAt ? 'bank_transfer' : 'manual';
     this.markPaidNotes = '';
+    this.markPaidDate = this.today;
     this.markPaidDialog = true;
   }
 
   confirmMarkPaid(): void {
-    if (!this.markPaidCharge) return;
+    if (!this.markPaidCharge || !this.markPaidDate || this.markPaidDate > this.today) return;
     this.saving = true;
     this.svc.markChargePaid(this.markPaidCharge.id, {
       method: this.markPaidMethod,
       notes: this.markPaidNotes.trim() || undefined,
+      // Hoy es el default del servidor: sólo viaja si el cobro fue otro día.
+      paidAt: this.markPaidDate !== this.today ? this.markPaidDate : undefined,
     }).subscribe({
       next: (st) => {
         this.statement = st;
@@ -223,44 +231,107 @@ export class SubscriptionStatementComponent implements OnChanges {
     this.editingCharge = c;
     this.chargeConcept = c.concept;
     this.chargeAmount = c.amount;
-    this.chargeDueDate = c.dueDate.slice(0, 10);
+    this.chargeDueDate = this.toYmd(c.dueDate);
     this.chargeNotes = c.adminNotes ?? '';
+    this.chargePaidAt = this.toYmd(c.paidAt);
+    this.chargeMethod = c.paymentMethod ?? 'manual';
     this.chargeDialog = true;
+  }
+
+  /**
+   * Cargo PERIOD vigente y abierto: turnos-api lo mantiene en espejo de la
+   * suscripción, así que concepto y vencimiento no se editan (sí el importe).
+   */
+  isManaged(c: AdminCharge | null): boolean {
+    return !!c && c.kind === 'period' && c.isCurrentPeriod && this.isOpen(c);
+  }
+
+  /** Cobrado por Mercado Pago (con comprobante de MP): importe, fecha y medio no se corrigen. */
+  isMpLocked(c: AdminCharge | null): boolean {
+    if (!c || c.status !== 'paid' || !c.paymentId) return false;
+    return !!this.statement?.payments?.find((p) => p.id === c.paymentId)?.mpPaymentId;
+  }
+
+  /** Diferencia contra el precio de lista mientras se edita un cargo de plan. */
+  get chargeAmountHint(): string {
+    const c = this.editingCharge;
+    if (!c || c.kind === 'manual' || this.chargeAmount === null) return '';
+    const diff = Math.round((this.chargeAmount - c.grossAmount) * 100) / 100;
+    const list = `Precio de lista ${this.formatCurrency(c.grossAmount)}.`;
+    if (diff < 0) return `${list} Queda con ${this.formatCurrency(-diff)} de descuento.`;
+    if (diff > 0) return `${list} Queda con ${this.formatCurrency(diff)} de recargo.`;
+    return list;
   }
 
   get chargeFormValid(): boolean {
     if (this.chargeAmount === null || this.chargeAmount < 0) return false;
-    if (!this.editingCharge) return !!this.chargeConcept.trim() && this.chargeAmount > 0 && !!this.chargeDueDate;
+    const c = this.editingCharge;
+    if (!c) return !!this.chargeConcept.trim() && this.chargeAmount > 0 && !!this.chargeDueDate;
+    if (!this.isManaged(c) && (!this.chargeConcept.trim() || !this.chargeDueDate)) return false;
+    if (c.status === 'paid' && !this.isMpLocked(c) && (!this.chargePaidAt || this.chargePaidAt > this.today)) return false;
     return true;
   }
 
   saveCharge(): void {
     if (!this.chargeFormValid) return;
-    this.saving = true;
     const c = this.editingCharge;
-    const req = c
-      ? this.svc.updateCharge(c.id, {
-        amount: this.chargeAmount!,
-        adminNotes: this.chargeNotes,
-        // Concepto y vencimiento sólo son editables en cargos manuales / altas.
-        ...(c.kind === 'manual' ? { concept: this.chargeConcept.trim() } : {}),
-        ...(c.kind !== 'period' ? { dueDate: this.chargeDueDate } : {}),
-      })
-      : this.svc.createCharge(this.subscriptionId, {
+    if (!c) {
+      this.submitCharge(this.svc.createCharge(this.subscriptionId, {
         concept: this.chargeConcept.trim(),
         amount: this.chargeAmount!,
         dueDate: this.chargeDueDate,
         adminNotes: this.chargeNotes.trim() || undefined,
-      });
+      }), 'Cargo creado');
+      return;
+    }
+
+    // Sólo viaja lo que cambió: así un campo sin tocar no pisa nada.
+    const body: Parameters<NexivoTurnosAdminService['updateCharge']>[1] = {};
+    const paid = c.status === 'paid';
+    const locked = this.isMpLocked(c);
+    if (!locked && this.chargeAmount !== c.amount) body.amount = this.chargeAmount!;
+    if (!this.isManaged(c)) {
+      if (this.chargeConcept.trim() !== c.concept) body.concept = this.chargeConcept.trim();
+      if (this.chargeDueDate !== this.toYmd(c.dueDate)) body.dueDate = this.chargeDueDate;
+    }
+    if (paid && !locked) {
+      if (this.chargePaidAt !== this.toYmd(c.paidAt)) body.paidAt = this.chargePaidAt;
+      if (this.chargeMethod !== c.paymentMethod) body.paymentMethod = this.chargeMethod;
+    }
+    if (this.chargeNotes !== (c.adminNotes ?? '')) body.adminNotes = this.chargeNotes;
+
+    if (!Object.keys(body).length) {
+      this.chargeDialog = false;
+      return;
+    }
+    this.submitCharge(this.svc.updateCharge(c.id, body), paid ? 'Pago corregido' : 'Cargo actualizado', paid);
+  }
+
+  private submitCharge(req: Observable<unknown>, okDetail: string, notifyParent = false): void {
+    this.saving = true;
     req.subscribe({
       next: () => {
         this.saving = false;
         this.chargeDialog = false;
-        this.messageService.add({ severity: 'success', summary: 'OK', detail: c ? 'Cargo actualizado' : 'Cargo creado' });
+        this.messageService.add({ severity: 'success', summary: 'OK', detail: okDetail });
         this.load();
+        // La pestaña Pagos del detalle muestra el comprobante corregido.
+        if (notifyParent) this.changed.emit();
       },
       error: (err) => { this.saving = false; this.toastError(err, 'No se pudo guardar el cargo'); },
     });
+  }
+
+  /** ISO → `YYYY-MM-DD` en hora local (un pago de las 22 hs no salta al día siguiente). */
+  private toYmd(iso: string | null | undefined): string {
+    if (!iso) return '';
+    const d = new Date(iso);
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  }
+
+  get today(): string {
+    return this.toYmd(new Date().toISOString());
   }
 
   // ── Export ────────────────────────────────────────────────────────────────

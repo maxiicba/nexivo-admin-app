@@ -81,6 +81,9 @@
             <div class="text-xs text-green-600" *ngIf="c.discountAmount > 0" [pTooltip]="'Lista ' + formatCurrency(c.grossAmount)">
               −{{ formatCurrency(c.discountAmount) }} desc.
             </div>
+            <div class="text-xs text-orange-500" *ngIf="c.discountAmount < 0" [pTooltip]="'Lista ' + formatCurrency(c.grossAmount)">
+              +{{ formatCurrency(-c.discountAmount) }} recargo
+            </div>
           </td>
           <td>
             <p-tag [value]="statusLabel(c)" [severity]="statusSeverity(c)"></p-tag>
@@ -106,6 +109,8 @@
                       [disabled]="c.isCurrentPeriod && c.kind === 'period'"
                       (click)="openReason(c, 'void')"></button>
             </ng-container>
+            <button *ngIf="c.status === 'paid'" pButton icon="pi pi-pencil" class="p-button-rounded p-button-text p-button-sm"
+                    pTooltip="Corregir pago" (click)="openEditCharge(c)"></button>
             <button *ngIf="c.status === 'paid'" pButton icon="pi pi-undo" class="p-button-rounded p-button-text p-button-warning p-button-sm"
                     pTooltip="Revertir pago" (click)="openReason(c, 'revert')"></button>
             <button *ngIf="c.status === 'voided'" pButton icon="pi pi-replay" class="p-button-rounded p-button-text p-button-sm"
@@ -142,13 +147,21 @@
       <p-dropdown [options]="methodOptions" [(ngModel)]="markPaidMethod" optionLabel="label" optionValue="value" styleClass="w-full" appendTo="body"></p-dropdown>
     </div>
     <div>
+      <label class="block mb-1 font-medium">Fecha de pago</label>
+      <input pInputText type="date" [(ngModel)]="markPaidDate" [max]="today" class="w-full" />
+      <small class="text-color-secondary" *ngIf="markPaidDate && markPaidDate !== today">
+        Queda registrado con esa fecha. El período de la suscripción se calcula igual que siempre.
+      </small>
+    </div>
+    <div>
       <label class="block mb-1 font-medium">Nota (opcional)</label>
       <textarea pInputTextarea [(ngModel)]="markPaidNotes" rows="2" class="w-full" placeholder="Ej: verificada en el extracto del Galicia"></textarea>
     </div>
   </div>
   <ng-template pTemplate="footer">
     <button pButton label="Cancelar" class="p-button-text" (click)="markPaidDialog = false"></button>
-    <button pButton label="Acreditar" icon="pi pi-check" [loading]="saving" (click)="confirmMarkPaid()"></button>
+    <button pButton label="Acreditar" icon="pi pi-check" [loading]="saving"
+            [disabled]="!markPaidDate || markPaidDate > today" (click)="confirmMarkPaid()"></button>
   </ng-template>
 </p-dialog>
 
@@ -172,25 +185,46 @@
 </p-dialog>
 
 <!-- Nuevo / editar cargo -->
-<p-dialog [(visible)]="chargeDialog" [header]="editingCharge ? 'Editar cargo' : 'Nuevo cargo manual'" [modal]="true"
-          [style]="{width: '460px', maxWidth: '95vw'}" [draggable]="false" [resizable]="false" styleClass="nx-dialog">
+<p-dialog [(visible)]="chargeDialog"
+          [header]="!editingCharge ? 'Nuevo cargo manual' : editingCharge.status === 'paid' ? 'Corregir pago' : 'Editar cargo'"
+          [modal]="true" [style]="{width: '460px', maxWidth: '95vw'}" [draggable]="false" [resizable]="false" styleClass="nx-dialog">
   <div class="flex flex-column gap-3 py-2">
-    <div *ngIf="!editingCharge || editingCharge.kind === 'manual'">
+    <div class="text-sm text-color-secondary" *ngIf="isManaged(editingCharge)">
+      <i class="pi pi-info-circle"></i>
+      Es el cargo del período vigente: el concepto y el vencimiento siguen a la suscripción.
+      Para correr el vencimiento, regalá tiempo.
+    </div>
+    <div class="text-sm text-color-secondary" *ngIf="isMpLocked(editingCharge)">
+      <i class="pi pi-lock"></i>
+      Cobrado por Mercado Pago: el importe, la fecha y el medio son los que informó MP.
+    </div>
+    <div class="text-sm text-color-secondary" *ngIf="editingCharge?.status === 'paid' && !isMpLocked(editingCharge)">
+      Corrige el cargo y su comprobante. No mueve el período de la suscripción.
+    </div>
+    <div *ngIf="!isManaged(editingCharge)">
       <label class="block mb-1 font-medium">Concepto</label>
       <input pInputText [(ngModel)]="chargeConcept" class="w-full" maxlength="200" placeholder="Ej: Configuración inicial" />
     </div>
-    <div>
+    <div *ngIf="!isMpLocked(editingCharge)">
       <label class="block mb-1 font-medium">Importe (ARS)</label>
       <p-inputNumber [(ngModel)]="chargeAmount" [min]="0" mode="decimal" [minFractionDigits]="0" [maxFractionDigits]="2"
                      locale="es-AR" [style]="{width: '100%'}"></p-inputNumber>
-      <small class="text-color-secondary" *ngIf="editingCharge?.kind === 'period'">
-        Precio de lista {{ formatCurrency(editingCharge?.grossAmount) }}. Un importe menor queda como descuento.
-      </small>
+      <small class="text-color-secondary" *ngIf="chargeAmountHint">{{ chargeAmountHint }}</small>
     </div>
-    <div *ngIf="!editingCharge || editingCharge.kind !== 'period'">
+    <div *ngIf="!isManaged(editingCharge)">
       <label class="block mb-1 font-medium">Vencimiento</label>
       <input pInputText type="date" [(ngModel)]="chargeDueDate" class="w-full" />
     </div>
+    <ng-container *ngIf="editingCharge?.status === 'paid' && !isMpLocked(editingCharge)">
+      <div>
+        <label class="block mb-1 font-medium">Fecha de pago</label>
+        <input pInputText type="date" [(ngModel)]="chargePaidAt" [max]="today" class="w-full" />
+      </div>
+      <div>
+        <label class="block mb-1 font-medium">Medio de pago</label>
+        <p-dropdown [options]="methodOptions" [(ngModel)]="chargeMethod" optionLabel="label" optionValue="value" styleClass="w-full" appendTo="body"></p-dropdown>
+      </div>
+    </ng-container>
     <div>
       <label class="block mb-1 font-medium">Nota interna (opcional)</label>
       <textarea pInputTextarea [(ngModel)]="chargeNotes" rows="2" class="w-full"></textarea>
